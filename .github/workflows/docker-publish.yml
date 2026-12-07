@@ -46,7 +46,8 @@ jobs:
             ${{ env.REGISTRY }}/${{ steps.image.outputs.name }}:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
-          no-cache: ${{ github.event_name == 'schedule' }}
+          # IIB_REF=main never changes, so a cached clone layer hides new upstream commits.
+          no-cache: ${{ github.event_name != 'push' }}
 
       - name: Smoke test latest image
         run: |
