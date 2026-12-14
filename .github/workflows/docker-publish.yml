@@ -35,11 +35,11 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push
+      - name: Build latest image locally
         uses: docker/build-push-action@v5
         with:
           context: .
-          push: true
+          load: true
           build-args: |
             IIB_REF=main
           tags: |
@@ -50,8 +50,7 @@ jobs:
           no-cache: ${{ github.event_name != 'push' }}
 
       - name: Smoke test latest image
-        run: |
-          IMAGE_REF="${{ env.REGISTRY }}/${{ steps.image.outputs.name }}:latest"
-          docker pull "$IMAGE_REF"
-          chmod +x scripts/runtime/verify-image.sh
-          bash -lc "./scripts/runtime/verify-image.sh $IMAGE_REF"
+        run: sh scripts/runtime/verify-image.sh "${{ env.REGISTRY }}/${{ steps.image.outputs.name }}:latest"
+
+      - name: Publish tested latest image
+        run: docker push "${{ env.REGISTRY }}/${{ steps.image.outputs.name }}:latest"

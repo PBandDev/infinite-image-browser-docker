@@ -5,7 +5,6 @@ IMAGE_REF="${1:?usage: verify-image.sh <image-ref> [expected-tag]}"
 EXPECTED_TAG="${2:-}"
 CONTAINER_NAME="iib-verify-$$"
 VERSION_FILE="$(mktemp)"
-CONF_FILE="$(mktemp)"
 
 for required_cmd in docker curl; do
   if ! command -v "$required_cmd" >/dev/null 2>&1; then
@@ -25,7 +24,7 @@ fi
 
 cleanup() {
   docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
-  rm -f "$VERSION_FILE" "$CONF_FILE"
+  rm -f "$VERSION_FILE"
 }
 trap cleanup EXIT INT TERM
 
@@ -100,67 +99,4 @@ if [ "$RUNTIME_HASH" != "$SOURCE_HASH" ]; then
   exit 1
 fi
 
-docker exec "$CONTAINER_NAME" sh -lc "cat /app/vue/src-tauri/tauri.conf.json" >"$CONF_FILE"
-SOURCE_VERSION="$("$PYTHON_BIN" - "$CONF_FILE" <<'PY'
-import json
-import sys
-from pathlib import Path
-
-conf = json.loads(Path(sys.argv[1]).read_text())
-print(conf["package"]["version"])
-PY
-)"
-
-if [ -z "$SOURCE_VERSION" ]; then
-  echo "verification failed: expected source version from tauri.conf.json to be non-empty" >&2
-  exit 1
-fi
-
-NEEDLE="version:\"${SOURCE_VERSION}\""
-set +e
-JS_FILES_OUTPUT="$(docker exec "$CONTAINER_NAME" sh -lc "find /app/vue/dist/assets -type f -name '*.js'" 2>&1)"
-JS_FILES_STATUS=$?
-set -e
-
-if [ "$JS_FILES_STATUS" -ne 0 ]; then
-  echo "verification failed: failed to enumerate frontend JS assets under /app/vue/dist/assets" >&2
-  if [ -n "$JS_FILES_OUTPUT" ]; then
-    echo "$JS_FILES_OUTPUT" >&2
-  fi
-  exit 1
-fi
-
-if [ -z "$JS_FILES_OUTPUT" ]; then
-  echo "verification failed: no frontend JS assets found under /app/vue/dist/assets" >&2
-  exit 1
-fi
-
-MATCH_FOUND=""
-OLD_IFS=$IFS
-IFS='
-'
-for JS_FILE in $JS_FILES_OUTPUT; do
-  set +e
-  docker exec "$CONTAINER_NAME" sh -lc "grep -F -- '$NEEDLE' '$JS_FILE' >/dev/null" >/dev/null 2>&1
-  GREP_STATUS=$?
-  set -e
-
-  case "$GREP_STATUS" in
-    0)
-      MATCH_FOUND="yes"
-      break
-      ;;
-    1)
-      ;;
-    *)
-      echo "verification failed: failed to scan frontend JS asset $JS_FILE" >&2
-      exit 1
-      ;;
-  esac
-done
-IFS=$OLD_IFS
-
-if [ -z "$MATCH_FOUND" ]; then
-  echo "verification failed: expected frontend bundle to embed $NEEDLE" >&2
-  exit 1
-fi
+docker exec -i "$CONTAINER_NAME" python - /app/vue <"$(dirname "$0")/verify-frontend.py"

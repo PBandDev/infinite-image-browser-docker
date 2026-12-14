@@ -16,7 +16,7 @@ jobs:
       contents: read
       packages: write
     outputs:
-      built: ${{ steps.validate.outputs.valid == 'true' && steps.check.outputs.exists == 'false' }}
+      built: ${{ steps.publish.outcome == 'success' }}
 
     steps:
       - name: Set image name lowercase
@@ -72,12 +72,12 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push
+      - name: Build tagged image locally
         if: steps.validate.outputs.valid == 'true' && steps.check.outputs.exists == 'false'
         uses: docker/build-push-action@v5
         with:
           context: .
-          push: true
+          load: true
           build-args: |
             IIB_REF=${{ steps.upstream.outputs.version }}
           tags: |
@@ -87,12 +87,17 @@ jobs:
 
       - name: Smoke test tagged image
         if: steps.validate.outputs.valid == 'true' && steps.check.outputs.exists == 'false'
-        run: |
-          IMAGE_REF="${{ env.REGISTRY }}/${{ steps.image.outputs.name }}:${{ steps.upstream.outputs.version }}"
-          EXPECTED_TAG="${{ steps.upstream.outputs.version }}"
-          docker pull "$IMAGE_REF"
-          chmod +x scripts/runtime/verify-image.sh
-          bash -lc "./scripts/runtime/verify-image.sh $IMAGE_REF $EXPECTED_TAG"
+        id: verify
+        env:
+          TAG: ${{ steps.upstream.outputs.version }}
+        run: sh scripts/runtime/verify-image.sh "${{ env.REGISTRY }}/${{ steps.image.outputs.name }}:$TAG" "$TAG"
+
+      - name: Publish tested release
+        id: publish
+        if: steps.verify.outcome == 'success'
+        env:
+          TAG: ${{ steps.upstream.outputs.version }}
+        run: docker push "${{ env.REGISTRY }}/${{ steps.image.outputs.name }}:$TAG"
 
   build-latest:
     needs: check-and-build
@@ -120,11 +125,11 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push latest
+      - name: Build latest image locally
         uses: docker/build-push-action@v5
         with:
           context: .
-          push: true
+          load: true
           build-args: |
             IIB_REF=main
           tags: |
@@ -133,8 +138,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Smoke test latest image
-        run: |
-          IMAGE_REF="${{ env.REGISTRY }}/${{ steps.image.outputs.name }}:latest"
-          docker pull "$IMAGE_REF"
-          chmod +x scripts/runtime/verify-image.sh
-          bash -lc "./scripts/runtime/verify-image.sh $IMAGE_REF"
+        run: sh scripts/runtime/verify-image.sh "${{ env.REGISTRY }}/${{ steps.image.outputs.name }}:latest"
+
+      - name: Publish tested latest image
+        run: docker push "${{ env.REGISTRY }}/${{ steps.image.outputs.name }}:latest"

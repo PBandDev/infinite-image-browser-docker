@@ -63,46 +63,10 @@ try {
     throw "verification failed: expected runtime hash '$runtimeHash' to match /app HEAD '$sourceHash'"
   }
 
-  $confRaw = & docker exec $name sh -lc 'cat /app/vue/src-tauri/tauri.conf.json'
+  Get-Content -Raw -LiteralPath "$PSScriptRoot/../runtime/verify-frontend.py" |
+    & docker exec -i $name python - /app/vue
   if ($LASTEXITCODE -ne 0) {
-    throw "verification failed: failed to read /app/vue/src-tauri/tauri.conf.json"
-  }
-
-  $conf = $confRaw | ConvertFrom-Json
-  $sourceVersion = "$($conf.package.version)".Trim()
-  if (-not $sourceVersion) {
-    throw "verification failed: expected source version from tauri.conf.json to be non-empty"
-  }
-
-  $needle = "version:`"$sourceVersion`""
-  & docker exec $name sh -lc 'test -d /app/vue/dist/assets'
-  if ($LASTEXITCODE -ne 0) {
-    throw 'verification failed: missing frontend assets directory /app/vue/dist/assets'
-  }
-
-  $jsFiles = & docker exec $name sh -lc "find /app/vue/dist/assets -type f -name '*.js'"
-  if ($LASTEXITCODE -ne 0) {
-    throw 'verification failed: failed to enumerate frontend JS assets under /app/vue/dist/assets'
-  }
-
-  if (-not $jsFiles) {
-    throw 'verification failed: no frontend JS assets found under /app/vue/dist/assets'
-  }
-
-  $bundleMatches = & docker exec $name sh -lc "find /app/vue/dist/assets -type f -name '*.js' -exec grep -l -F -- '$needle' {} +" 2>&1
-  $bundleExit = $LASTEXITCODE
-  switch ($bundleExit) {
-    0 {
-      if (-not $bundleMatches) {
-        throw 'verification failed: frontend bundle inspection returned success without any matching JS assets'
-      }
-      break
-    }
-    1 { throw "verification failed: expected frontend bundle to embed $needle" }
-    default {
-      $detail = if ($bundleMatches) { ": $($bundleMatches -join [Environment]::NewLine)" } else { '' }
-      throw "verification failed: failed to scan frontend JS assets under /app/vue/dist/assets$detail"
-    }
+    throw 'verification failed: frontend version check failed'
   }
 } finally {
   docker rm -f $name | Out-Null 2>$null
