@@ -36,10 +36,12 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build latest image locally
+        id: build
         uses: docker/build-push-action@v5
         with:
           context: .
-          load: true
+          outputs: type=oci,tar=false,dest=${{ runner.temp }}/iib
+          provenance: mode=max
           build-args: |
             IIB_REF=main
           tags: |
@@ -49,8 +51,5 @@ jobs:
           # IIB_REF=main never changes, so a cached clone layer hides new upstream commits.
           no-cache: ${{ github.event_name != 'push' }}
 
-      - name: Smoke test latest image
-        run: sh scripts/runtime/verify-image.sh "${{ env.REGISTRY }}/${{ steps.image.outputs.name }}:latest"
-
-      - name: Publish tested latest image
-        run: docker push "${{ env.REGISTRY }}/${{ steps.image.outputs.name }}:latest"
+      - name: Verify and publish latest with provenance
+        run: bash scripts/runtime/publish-image.sh "${{ env.REGISTRY }}/${{ steps.image.outputs.name }}:latest" "${{ steps.build.outputs.digest }}"

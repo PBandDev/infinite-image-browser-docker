@@ -73,11 +73,13 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build tagged image locally
+        id: build
         if: steps.validate.outputs.valid == 'true' && steps.check.outputs.exists == 'false'
         uses: docker/build-push-action@v5
         with:
           context: .
-          load: true
+          outputs: type=oci,tar=false,dest=${{ runner.temp }}/iib
+          provenance: mode=max
           build-args: |
             IIB_REF=${{ steps.upstream.outputs.version }}
           tags: |
@@ -85,19 +87,12 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Smoke test tagged image
-        if: steps.validate.outputs.valid == 'true' && steps.check.outputs.exists == 'false'
-        id: verify
-        env:
-          TAG: ${{ steps.upstream.outputs.version }}
-        run: sh scripts/runtime/verify-image.sh "${{ env.REGISTRY }}/${{ steps.image.outputs.name }}:$TAG" "$TAG"
-
-      - name: Publish tested release
+      - name: Verify and publish release with provenance
         id: publish
-        if: steps.verify.outcome == 'success'
+        if: steps.build.outcome == 'success'
         env:
           TAG: ${{ steps.upstream.outputs.version }}
-        run: docker push "${{ env.REGISTRY }}/${{ steps.image.outputs.name }}:$TAG"
+        run: bash scripts/runtime/publish-image.sh "${{ env.REGISTRY }}/${{ steps.image.outputs.name }}:$TAG" "${{ steps.build.outputs.digest }}" "$TAG"
 
   build-latest:
     needs: check-and-build
@@ -126,10 +121,12 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build latest image locally
+        id: build
         uses: docker/build-push-action@v5
         with:
           context: .
-          load: true
+          outputs: type=oci,tar=false,dest=${{ runner.temp }}/iib
+          provenance: mode=max
           build-args: |
             IIB_REF=main
           tags: |
@@ -137,8 +134,5 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Smoke test latest image
-        run: sh scripts/runtime/verify-image.sh "${{ env.REGISTRY }}/${{ steps.image.outputs.name }}:latest"
-
-      - name: Publish tested latest image
-        run: docker push "${{ env.REGISTRY }}/${{ steps.image.outputs.name }}:latest"
+      - name: Verify and publish latest with provenance
+        run: bash scripts/runtime/publish-image.sh "${{ env.REGISTRY }}/${{ steps.image.outputs.name }}:latest" "${{ steps.build.outputs.digest }}"
